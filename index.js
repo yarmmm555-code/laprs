@@ -1,18 +1,34 @@
 (function (exports) {
   "use strict";
 
-  const { findByStoreName } = vendetta.metro;
-  const { after } = vendetta.patcher;
-  const { showToast } = vendetta.ui.toasts;
-  const React = vendetta.metro.common.React;
-  const { ScrollView } = vendetta.metro.common.ReactNative;
-  const { useProxy } = vendetta.storage;
-  const { FormSection, FormInput, FormRow, FormSwitch, FormDivider } =
-    vendetta.ui.components.Forms;
-  const storage = vendetta.plugin.storage;
+  const v = vendetta;
+  const { findByStoreName } = v.metro;
+  const { after } = v.patcher;
+  const { showToast } = v.ui.toasts;
+  const React = v.metro.common.React;
+  const RN = v.metro.common.ReactNative;
+  const ScrollView = RN.ScrollView;
+  const useProxy = (v.storage && v.storage.useProxy) || function () {};
+  const storage = v.plugin.storage;
 
-  const UserStore = findByStoreName("UserStore");
-  const UserProfileStore = findByStoreName("UserProfileStore");
+  // مكوّنات الواجهة مع بدائل لو ناقصة
+  const Forms = (v.ui && v.ui.components && v.ui.components.Forms) || {};
+  const Fallback = (p) => (p && p.children) || null;
+  const FormSection = Forms.FormSection || Fallback;
+  const FormInput = Forms.FormInput || (() => null);
+  const FormRow = Forms.FormRow || (() => null);
+  const FormSwitch = Forms.FormSwitch || (() => null);
+  const FormDivider = Forms.FormDivider || (() => null);
+
+  const safeStore = (name) => {
+    try {
+      return findByStoreName(name);
+    } catch (e) {
+      return null;
+    }
+  };
+  const UserStore = safeStore("UserStore");
+  const UserProfileStore = safeStore("UserProfileStore");
 
   // أكواد الأيقونات من الذاكرة، ممكن بعضها يحتاج تعديل
   const PRESETS = [
@@ -28,10 +44,12 @@
     { id: "boost", name: "Server Booster", icon: "51040c70d4f20a921ad6674ff86fc95c" },
   ];
 
-  if (!storage.enabled) storage.enabled = {};
-  if (!storage.custom) storage.custom = [];
-  if (storage.username === undefined) storage.username = "";
-  if (storage.globalName === undefined) storage.globalName = "";
+  try {
+    if (!storage.enabled) storage.enabled = {};
+    if (!storage.custom) storage.custom = [];
+    if (storage.username === undefined) storage.username = "";
+    if (storage.globalName === undefined) storage.globalName = "";
+  } catch (e) {}
 
   let unpatches = [];
 
@@ -42,7 +60,7 @@
         list.push({ id: "larp_" + p.id, description: p.name, icon: p.icon });
       }
     }
-    storage.custom.forEach((c, i) => {
+    (storage.custom || []).forEach((c, i) => {
       if (c.on !== false) {
         list.push({ id: "larp_c" + i, description: c.name, icon: c.icon });
       }
@@ -66,13 +84,13 @@
           title: "اليوزر (username)",
           placeholder: "اتركه فاضي = بدون تغيير",
           value: storage.username,
-          onChange: (v) => (storage.username = v),
+          onChange: (t) => (storage.username = t),
         }),
         h(FormInput, {
           title: "الاسم المعروض (display name)",
           placeholder: "اتركه فاضي = بدون تغيير",
           value: storage.globalName,
-          onChange: (v) => (storage.globalName = v),
+          onChange: (t) => (storage.globalName = t),
         })
       ),
       h(
@@ -86,7 +104,7 @@
               label: p.name,
               trailing: h(FormSwitch, {
                 value: !!storage.enabled[p.id],
-                onValueChange: (v) => (storage.enabled[p.id] = v),
+                onValueChange: (t) => (storage.enabled[p.id] = t),
               }),
             }),
             i < PRESETS.length - 1 ? h(FormDivider) : null
@@ -119,7 +137,7 @@
           },
         })
       ),
-      storage.custom.length
+      storage.custom && storage.custom.length
         ? h(
             FormSection,
             { title: "شاراتك المخصصة" },
@@ -144,84 +162,69 @@
 
   const plugin = {
     onLoad() {
-      let origGetCurrentUser = null;
       try {
-        origGetCurrentUser = UserStore.getCurrentUser.bind(UserStore);
-      } catch (e) {}
-
-      // ---- الشارات ----
-      try {
-        unpatches.push(
-          after("getUserProfile", UserProfileStore, (args, ret) => {
-            try {
-              const me = origGetCurrentUser && origGetCurrentUser();
-              if (!ret || !me || String(args[0]) !== String(me.id)) return ret;
-              const base = (ret.badges || []).filter(
-                (b) => !String(b.id).startsWith("larp_")
-              );
-              ret.badges = [...base, ...activeBadges()];
-            } catch (e) {}
-            return ret;
-          })
-        );
-      } catch (e) {
-        showToast("تعذر تفعيل الشارات");
-      }
-
-      // ---- الاسم ----
-      const applyName = () => {
+        let origGetCurrentUser = null;
         try {
-          const me = origGetCurrentUser && origGetCurrentUser();
-          if (!me) return;
-          if (!me.__larpOrig) {
-            Object.defineProperty(me, "__larpOrig", {
-              value: { username: me.username, globalName: me.globalName },
-              enumerable: false,
-              configurable: true,
-            });
-          }
-          me.username = storage.username || me.__larpOrig.username;
-          me.globalName = storage.globalName || me.__larpOrig.globalName;
+          origGetCurrentUser = UserStore.getCurrentUser.bind(UserStore);
         } catch (e) {}
-      };
-      applyName();
-      const nameTimer = setInterval(applyName, 3000);
-      unpatches.push(() => {
-        clearInterval(nameTimer);
-        try {
-          const me = origGetCurrentUser && origGetCurrentUser();
-          if (me && me.__larpOrig) {
-            me.username = me.__larpOrig.username;
-            me.globalName = me.__larpOrig.globalName;
-          }
-        } catch (e) {}
-      });
 
-      // ---- صف في الإعدادات (تجريبي) ----
-      try {
-        const reg = vendetta.ui?.settings?.registerSection;
-        if (typeof reg !== "function") {
-          showToast("الصف غير متاح، افتح Plugins ← Larp");
-        } else {
-          let iconId;
-          try {
-            iconId = vendetta.ui.assets.getAssetIDByName("ic_badge");
-          } catch (e) {}
-          const unreg = reg({
-            name: "Larp",
-            items: [
-              {
-                key: "LARP_SETTINGS",
-                title: "Larp",
-                icon: iconId,
-                render: async () => ({ default: Settings }),
-              },
-            ],
-          });
-          if (typeof unreg === "function") unpatches.push(unreg);
+        // ---- الشارات ----
+        try {
+          if (UserProfileStore && UserProfileStore.getUserProfile) {
+            unpatches.push(
+              after("getUserProfile", UserProfileStore, (args, ret) => {
+                try {
+                  const me = origGetCurrentUser && origGetCurrentUser();
+                  if (!ret || !me || String(args[0]) !== String(me.id)) return ret;
+                  const base = (ret.badges || []).filter(
+                    (b) => !String(b.id).startsWith("larp_")
+                  );
+                  ret.badges = [...base, ...activeBadges()];
+                } catch (e) {}
+                return ret;
+              })
+            );
+          } else {
+            showToast("الشارات غير متاحة بهذي النسخة");
+          }
+        } catch (e) {
+          showToast("تعذر تفعيل الشارات");
         }
+
+        // ---- الاسم (ما يشتغل إلا لو كتبت اسم) ----
+        let nameApplied = false;
+        const applyName = () => {
+          try {
+            const me = origGetCurrentUser && origGetCurrentUser();
+            if (!me) return;
+            const wantName = storage.username || storage.globalName;
+            if (!wantName && !nameApplied) return;
+            if (!me.__larpOrig) {
+              Object.defineProperty(me, "__larpOrig", {
+                value: { username: me.username, globalName: me.globalName },
+                enumerable: false,
+                configurable: true,
+              });
+            }
+            me.username = storage.username || me.__larpOrig.username;
+            me.globalName = storage.globalName || me.__larpOrig.globalName;
+            nameApplied = !!wantName;
+          } catch (e) {}
+        };
+        applyName();
+        const nameTimer = setInterval(applyName, 3000);
+        unpatches.push(() => {
+          clearInterval(nameTimer);
+          try {
+            const me = origGetCurrentUser && origGetCurrentUser();
+            if (me && me.__larpOrig) {
+              me.username = me.__larpOrig.username;
+              me.globalName = me.__larpOrig.globalName;
+            }
+          } catch (e) {}
+        });
       } catch (e) {
-        showToast("الصف غير متاح، افتح Plugins ← Larp");
+        showToast("Larp خطأ: " + (e && e.message ? e.message : e));
       }
     },
 
