@@ -3,6 +3,6 @@
   "description": "شارات واسم وهمي محلي (يظهر عندك بس)",
   "authors": [{ "name": "me", "id": "0" }],
   "main": "index.js",
-  "hash": "b7e2b3d5fca6879d2a314c5d6e7f8091a2b3c4d5e6f708192031425a6b7c8d9e",
-  "vendetta": { "icon": "ic_badge" }
+  "hash": "c8f3c4e6adb7980e3b425d6e7f8091a2b3c4d5e6f708192031425a6b7c8d9eaf",
+  "vendetta": { "icon": "ic_message" }
 }
