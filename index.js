@@ -1,35 +1,6 @@
 (function (exports) {
   "use strict";
 
-  const v = vendetta;
-  const { findByStoreName } = v.metro;
-  const { after } = v.patcher;
-  const { showToast } = v.ui.toasts;
-  const React = v.metro.common.React;
-  const RN = v.metro.common.ReactNative;
-  const ScrollView = RN.ScrollView;
-  const useProxy = (v.storage && v.storage.useProxy) || function () {};
-  const storage = v.plugin.storage;
-
-  // مكوّنات الواجهة مع بدائل لو ناقصة
-  const Forms = (v.ui && v.ui.components && v.ui.components.Forms) || {};
-  const Fallback = (p) => (p && p.children) || null;
-  const FormSection = Forms.FormSection || Fallback;
-  const FormInput = Forms.FormInput || (() => null);
-  const FormRow = Forms.FormRow || (() => null);
-  const FormSwitch = Forms.FormSwitch || (() => null);
-  const FormDivider = Forms.FormDivider || (() => null);
-
-  const safeStore = (name) => {
-    try {
-      return findByStoreName(name);
-    } catch (e) {
-      return null;
-    }
-  };
-  const UserStore = safeStore("UserStore");
-  const UserProfileStore = safeStore("UserProfileStore");
-
   // أكواد الأيقونات من الذاكرة، ممكن بعضها يحتاج تعديل
   const PRESETS = [
     { id: "staff", name: "Discord Staff", icon: "5e74e9b61934fc1f67c65515d1f7e60d" },
@@ -44,38 +15,66 @@
     { id: "boost", name: "Server Booster", icon: "51040c70d4f20a921ad6674ff86fc95c" },
   ];
 
-  try {
+  let unpatches = [];
+  let storage = null;
+
+  const say = (m) => {
+    try {
+      vendetta.ui.toasts.showToast(String(m));
+    } catch (e) {}
+  };
+
+  function getStorage() {
+    if (storage) return storage;
+    try {
+      storage = vendetta.plugin.storage;
+    } catch (e) {}
+    if (!storage) storage = {};
     if (!storage.enabled) storage.enabled = {};
     if (!storage.custom) storage.custom = [];
     if (storage.username === undefined) storage.username = "";
     if (storage.globalName === undefined) storage.globalName = "";
-  } catch (e) {}
+    return storage;
+  }
 
-  let unpatches = [];
-
-  const activeBadges = () => {
+  function activeBadges() {
+    const s = getStorage();
     const list = [];
     for (const p of PRESETS) {
-      if (storage.enabled[p.id]) {
+      if (s.enabled[p.id]) {
         list.push({ id: "larp_" + p.id, description: p.name, icon: p.icon });
       }
     }
-    (storage.custom || []).forEach((c, i) => {
+    (s.custom || []).forEach((c, i) => {
       if (c.on !== false) {
         list.push({ id: "larp_c" + i, description: c.name, icon: c.icon });
       }
     });
     return list;
-  };
+  }
 
+  // الواجهة تتبني وقت فتحها فقط
   function Settings() {
-    useProxy(storage);
-    const [name, setName] = React.useState("");
-    const [icon, setIcon] = React.useState("");
+    const v = vendetta;
+    const s = getStorage();
+    const React = v.metro.common.React;
+    const RN = v.metro.common.ReactNative;
+    const useProxy = (v.storage && v.storage.useProxy) || function () {};
+    const Forms = (v.ui && v.ui.components && v.ui.components.Forms) || {};
+    const Fallback = (p) => (p && p.children) || null;
+    const FormSection = Forms.FormSection || Fallback;
+    const FormInput = Forms.FormInput || (() => null);
+    const FormRow = Forms.FormRow || (() => null);
+    const FormSwitch = Forms.FormSwitch || (() => null);
+    const FormDivider = Forms.FormDivider || (() => null);
     const h = React.createElement;
 
+    useProxy(s);
+    const [name, setName] = React.useState("");
+    const [icon, setIcon] = React.useState("");
+
     return h(
-      ScrollView,
+      RN.ScrollView,
       null,
       h(
         FormSection,
@@ -83,14 +82,14 @@
         h(FormInput, {
           title: "اليوزر (username)",
           placeholder: "اتركه فاضي = بدون تغيير",
-          value: storage.username,
-          onChange: (t) => (storage.username = t),
+          value: s.username,
+          onChange: (t) => (s.username = t),
         }),
         h(FormInput, {
           title: "الاسم المعروض (display name)",
           placeholder: "اتركه فاضي = بدون تغيير",
-          value: storage.globalName,
-          onChange: (t) => (storage.globalName = t),
+          value: s.globalName,
+          onChange: (t) => (s.globalName = t),
         })
       ),
       h(
@@ -103,8 +102,8 @@
             h(FormRow, {
               label: p.name,
               trailing: h(FormSwitch, {
-                value: !!storage.enabled[p.id],
-                onValueChange: (t) => (storage.enabled[p.id] = t),
+                value: !!s.enabled[p.id],
+                onValueChange: (t) => (s.enabled[p.id] = t),
               }),
             }),
             i < PRESETS.length - 1 ? h(FormDivider) : null
@@ -114,11 +113,7 @@
       h(
         FormSection,
         { title: "شارة مخصصة" },
-        h(FormInput, {
-          title: "اسم الشارة",
-          value: name,
-          onChange: setName,
-        }),
+        h(FormInput, { title: "اسم الشارة", value: name, onChange: setName }),
         h(FormInput, {
           title: "كود الأيقونة (icon hash)",
           value: icon,
@@ -127,45 +122,54 @@
         h(FormRow, {
           label: "➕ إضافة الشارة",
           onPress: () => {
-            if (!name.trim() || !icon.trim()) {
-              return showToast("اكتب الاسم والكود");
-            }
-            storage.custom.push({ name: name.trim(), icon: icon.trim(), on: true });
+            if (!name.trim() || !icon.trim()) return say("اكتب الاسم والكود");
+            s.custom.push({ name: name.trim(), icon: icon.trim(), on: true });
             setName("");
             setIcon("");
-            showToast("انضافت الشارة");
+            say("انضافت الشارة");
           },
         })
       ),
-      storage.custom && storage.custom.length
+      s.custom && s.custom.length
         ? h(
             FormSection,
             { title: "شاراتك المخصصة" },
-            storage.custom.map((c, i) =>
+            s.custom.map((c, i) =>
               h(FormRow, {
                 key: "c" + i,
                 label: c.name,
                 subLabel: "اضغط للحذف",
                 onPress: () => {
-                  storage.custom.splice(i, 1);
-                  showToast("انحذفت");
+                  s.custom.splice(i, 1);
+                  say("انحذفت");
                 },
               })
             )
           )
         : null,
-      h(FormRow, {
-        label: "بعد أي تغيير: اقفل البروفايل وافتحه من جديد",
-      })
+      h(FormRow, { label: "بعد أي تغيير: اقفل البروفايل وافتحه من جديد" })
     );
   }
 
   const plugin = {
     onLoad() {
       try {
-        let origGetCurrentUser = null;
+        const v = vendetta;
+        const s = getStorage();
+        const after = v.patcher.after;
+
+        let UserStore = null;
+        let UserProfileStore = null;
         try {
-          origGetCurrentUser = UserStore.getCurrentUser.bind(UserStore);
+          UserStore = v.metro.findByStoreName("UserStore");
+        } catch (e) {}
+        try {
+          UserProfileStore = v.metro.findByStoreName("UserProfileStore");
+        } catch (e) {}
+
+        let getMe = null;
+        try {
+          getMe = UserStore.getCurrentUser.bind(UserStore);
         } catch (e) {}
 
         // ---- الشارات ----
@@ -174,7 +178,7 @@
             unpatches.push(
               after("getUserProfile", UserProfileStore, (args, ret) => {
                 try {
-                  const me = origGetCurrentUser && origGetCurrentUser();
+                  const me = getMe && getMe();
                   if (!ret || !me || String(args[0]) !== String(me.id)) return ret;
                   const base = (ret.badges || []).filter(
                     (b) => !String(b.id).startsWith("larp_")
@@ -185,20 +189,20 @@
               })
             );
           } else {
-            showToast("الشارات غير متاحة بهذي النسخة");
+            say("الشارات غير متاحة بهذي النسخة");
           }
         } catch (e) {
-          showToast("تعذر تفعيل الشارات");
+          say("تعذر تفعيل الشارات");
         }
 
         // ---- الاسم (ما يشتغل إلا لو كتبت اسم) ----
         let nameApplied = false;
         const applyName = () => {
           try {
-            const me = origGetCurrentUser && origGetCurrentUser();
+            const me = getMe && getMe();
             if (!me) return;
-            const wantName = storage.username || storage.globalName;
-            if (!wantName && !nameApplied) return;
+            const want = s.username || s.globalName;
+            if (!want && !nameApplied) return;
             if (!me.__larpOrig) {
               Object.defineProperty(me, "__larpOrig", {
                 value: { username: me.username, globalName: me.globalName },
@@ -206,25 +210,27 @@
                 configurable: true,
               });
             }
-            me.username = storage.username || me.__larpOrig.username;
-            me.globalName = storage.globalName || me.__larpOrig.globalName;
-            nameApplied = !!wantName;
+            me.username = s.username || me.__larpOrig.username;
+            me.globalName = s.globalName || me.__larpOrig.globalName;
+            nameApplied = !!want;
           } catch (e) {}
         };
         applyName();
-        const nameTimer = setInterval(applyName, 3000);
+        const timer = setInterval(applyName, 3000);
         unpatches.push(() => {
-          clearInterval(nameTimer);
+          clearInterval(timer);
           try {
-            const me = origGetCurrentUser && origGetCurrentUser();
+            const me = getMe && getMe();
             if (me && me.__larpOrig) {
               me.username = me.__larpOrig.username;
               me.globalName = me.__larpOrig.globalName;
             }
           } catch (e) {}
         });
+
+        say("Larp اشتغل ✅");
       } catch (e) {
-        showToast("Larp خطأ: " + (e && e.message ? e.message : e));
+        say("Larp خطأ: " + (e && e.message ? e.message : e));
       }
     },
 
