@@ -144,16 +144,24 @@
 
   const plugin = {
     onLoad() {
+      // نحفظ الدالة الأصلية قبل أي patch عشان ما تصير حلقة لا نهائية
+      let origGetCurrentUser = null;
+      try {
+        origGetCurrentUser = UserStore.getCurrentUser.bind(UserStore);
+      } catch (e) {}
+
       // ---- الشارات ----
       try {
         unpatches.push(
           after("getUserProfile", UserProfileStore, (args, ret) => {
-            const me = UserStore.getCurrentUser();
-            if (!ret || !me || String(args[0]) !== String(me.id)) return ret;
-            const base = (ret.badges || []).filter(
-              (b) => !String(b.id).startsWith("larp_")
-            );
-            ret.badges = [...base, ...activeBadges()];
+            try {
+              const me = origGetCurrentUser && origGetCurrentUser();
+              if (!ret || !me || String(args[0]) !== String(me.id)) return ret;
+              const base = (ret.badges || []).filter(
+                (b) => !String(b.id).startsWith("larp_")
+              );
+              ret.badges = [...base, ...activeBadges()];
+            } catch (e) {}
             return ret;
           })
         );
@@ -162,18 +170,32 @@
       }
 
       // ---- الاسم ----
+      let busy = false;
       const patchUser = (ret) => {
-        const me = UserStore.getCurrentUser?.();
-        if (!ret || !me || ret.id !== me.id) return ret;
-        if (!storage.username && !storage.globalName) return ret;
-        const copy = Object.assign(Object.create(Object.getPrototypeOf(ret)), ret);
-        if (storage.username) copy.username = storage.username;
-        if (storage.globalName) copy.globalName = storage.globalName;
-        return copy;
+        if (busy || !ret || !origGetCurrentUser) return ret;
+        busy = true;
+        try {
+          const me = origGetCurrentUser();
+          if (!me || ret.id !== me.id) return ret;
+          if (!storage.username && !storage.globalName) return ret;
+          const copy = Object.assign(
+            Object.create(Object.getPrototypeOf(ret)),
+            ret
+          );
+          if (storage.username) copy.username = storage.username;
+          if (storage.globalName) copy.globalName = storage.globalName;
+          return copy;
+        } catch (e) {
+          return ret;
+        } finally {
+          busy = false;
+        }
       };
       try {
         unpatches.push(after("getUser", UserStore, (a, ret) => patchUser(ret)));
-        unpatches.push(after("getCurrentUser", UserStore, (a, ret) => patchUser(ret)));
+        unpatches.push(
+          after("getCurrentUser", UserStore, (a, ret) => patchUser(ret))
+        );
       } catch (e) {
         showToast("تعذر تغيير الاسم");
       }
