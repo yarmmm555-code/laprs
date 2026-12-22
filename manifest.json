@@ -1,0 +1,8 @@
+{
+  "name": "Larp",
+  "description": "شارات واسم وهمي محلي (يظهر عندك بس)",
+  "authors": [{ "name": "me", "id": "0" }],
+  "main": "index.js",
+  "hash": "d3ae7f1a8b2c4359e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192031425a",
+  "vendetta": { "icon": "ic_badge" }
+}
